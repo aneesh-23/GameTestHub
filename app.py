@@ -118,6 +118,7 @@ if page == "Dashboard":
 
 # ============== TEST CASES ==============
 
+
 elif page == "Test Cases":
 
     st.title("📋 Test Case Management")
@@ -143,62 +144,102 @@ elif page == "Test Cases":
                 if not title.strip():
                     st.error("Enter a test case title.")
                 else:
-                    try:
-                        db.add_test_case(
-                            title, description, preconditions,
-                            steps, expected, priority
-                        )
-                        st.success("Test case created!")
-                        st.rerun()
-                    except Exception as e:
-                        st.error(f"Error: {e}")
+                    db.add_test_case(
+                        title, description, preconditions,
+                        steps, expected, priority
+                    )
+                    st.success("Test case created!")
+                    st.rerun()
 
     st.divider()
     st.subheader("Saved Test Cases")
 
-    try:
-        cases = db.get_test_cases()
+    cases = db.get_test_cases()
 
-        if cases:
+    if cases:
 
-            c1, c2 = st.columns(2)
+        st.dataframe(
+            pd.DataFrame(cases),
+            use_container_width=True,
+            hide_index=True
+        )
 
-            with c1:
-                search = st.text_input("Search by title or code")
+        st.divider()
+        st.subheader("✏️ Edit / Delete Test Case")
 
-            with c2:
-                priority_filter = st.selectbox(
-                    "Filter by Priority",
-                    ["All", "Critical", "High", "Medium", "Low"]
-                )
+        case_names = {
+            c["id"]: f'{c["test_case_code"]} - {c["title"]}'
+            for c in cases
+        }
 
-            filtered = [
-                case for case in cases
-                if search.lower() in (
-                    case["title"] + case["test_case_code"]
-                ).lower()
-                and (
-                    priority_filter == "All"
-                    or case["priority"] == priority_filter
-                )
-            ]
+        case_id = st.selectbox(
+            "Select Test Case",
+            list(case_names),
+            format_func=lambda x: case_names[x],
+            key="edit_case_select"
+        )
 
-            st.write(f"Showing {len(filtered)} test cases")
+        selected = next(c for c in cases if c["id"] == case_id)
 
-            st.dataframe(
-                pd.DataFrame(filtered),
-                use_container_width=True,
-                hide_index=True
+        with st.form("edit_case_form"):
+
+            title = st.text_input(
+                "Title", value=selected["title"]
+            )
+            description = st.text_area(
+                "Description", value=selected["description"] or ""
+            )
+            preconditions = st.text_area(
+                "Preconditions", value=selected["preconditions"] or ""
+            )
+            steps = st.text_area(
+                "Steps", value=selected["steps_to_reproduce"] or ""
+            )
+            expected = st.text_area(
+                "Expected Result", value=selected["expected_result"] or ""
             )
 
-            show_download(filtered, "test_cases.csv", "case_csv")
+            priorities = ["Low", "Medium", "High", "Critical"]
 
-        else:
-            st.info("Create your first test case.")
+            priority = st.selectbox(
+                "Priority",
+                priorities,
+                index=priorities.index(selected["priority"])
+            )
 
-    except Exception as e:
-        st.error(f"Error: {e}")
+            confirm = st.checkbox(
+                "I understand deleting this test case also deletes its execution history."
+            )
 
+            save = st.form_submit_button(
+                "Save Changes", type="primary"
+            )
+
+            delete = st.form_submit_button("Delete Test Case")
+
+        if save:
+
+            if not title.strip():
+                st.error("Title cannot be empty.")
+            else:
+                db.update_test_case(
+                    case_id, title, description,
+                    preconditions, steps, expected, priority
+                )
+                st.success("Test case updated!")
+                st.rerun()
+
+        if delete:
+
+            if confirm:
+                db.delete_test_case(case_id)
+                st.success("Test case deleted!")
+                st.rerun()
+            else:
+                st.warning("Confirm deletion before continuing.")
+
+    else:
+        st.info("No test cases available.")
 
 # ============== TEST EXECUTION ==============
 
