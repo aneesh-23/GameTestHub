@@ -275,3 +275,108 @@ def delete_bug_report(bug_id):
         DELETE FROM bug_reports
         WHERE id = %s
     """, (bug_id,))
+
+
+# ========== TEST PLAN MANAGEMENT ==========
+
+def get_test_plans():
+    return fetch_all("""
+        SELECT
+            p.id,
+            p.plan_code,
+            p.name,
+            p.game_title,
+            p.platform,
+            p.build_version,
+            p.description,
+            p.status,
+            p.created_at,
+            (
+                SELECT COUNT(*)
+                FROM test_plan_cases pc
+                WHERE pc.plan_id = p.id
+            ) AS total_test_cases
+        FROM test_plans p
+        ORDER BY p.id DESC
+    """)
+
+
+def create_test_plan(
+    name, game_title, platform, build_version, description
+):
+    code = "TP-" + uuid4().hex[:8].upper()
+
+    return execute_query("""
+        INSERT INTO test_plans (
+            plan_code,
+            name,
+            game_title,
+            platform,
+            build_version,
+            description
+        )
+        VALUES (%s, %s, %s, %s, %s, %s)
+    """, (
+        code, name, game_title,
+        platform, build_version, description
+    ))
+
+
+def update_test_plan_status(plan_id, status):
+    execute_query("""
+        UPDATE test_plans
+        SET status = %s
+        WHERE id = %s
+    """, (status, plan_id))
+
+
+def get_test_plan_cases(plan_id):
+    return fetch_all("""
+        SELECT
+            tc.id,
+            tc.test_case_code,
+            tc.title,
+            tc.priority,
+            tc.created_at
+        FROM test_plan_cases pc
+        JOIN test_cases tc
+            ON pc.test_case_id = tc.id
+        WHERE pc.plan_id = %s
+        ORDER BY tc.id DESC
+    """, (plan_id,))
+
+
+def add_test_plan_cases(plan_id, test_case_ids):
+    if not test_case_ids:
+        return
+
+    connection = get_connection()
+    cursor = connection.cursor()
+
+    try:
+        cursor.executemany("""
+            INSERT IGNORE INTO test_plan_cases (
+                plan_id, test_case_id
+            )
+            VALUES (%s, %s)
+        """, [
+            (plan_id, case_id)
+            for case_id in test_case_ids
+        ])
+
+        connection.commit()
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
+def remove_test_plan_case(plan_id, test_case_id):
+    execute_query("""
+        DELETE FROM test_plan_cases
+        WHERE plan_id = %s AND test_case_id = %s
+    """, (plan_id, test_case_id))

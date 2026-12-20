@@ -14,7 +14,13 @@ st.sidebar.caption("Professional QA Management")
 
 page = st.sidebar.radio(
     "Navigation",
-    ["Dashboard", "Test Cases", "Test Execution", "Bug Reports"]
+    [
+        "Dashboard",
+        "Test Cases",
+        "Test Execution",
+        "Bug Reports",
+        "Test Plans"
+    ]
 )
 
 st.sidebar.divider()
@@ -461,3 +467,211 @@ elif page == "Bug Reports":
 
     except Exception as e:
         st.error(f"Bug report error: {e}")
+
+
+# ========== TEST PLANS ==========
+
+elif page == "Test Plans":
+
+    st.title("📁 Test Plan Management")
+    st.caption("Organize game testing into structured plans.")
+
+    # Create a new plan
+    with st.expander("➕ Create New Test Plan", expanded=True):
+
+        with st.form("create_test_plan_form"):
+
+            plan_name = st.text_input("Test Plan Name")
+
+            game_title = st.text_input("Game Title")
+
+            platform = st.selectbox(
+                "Gaming Platform",
+                [
+                    "PlayStation",
+                    "Xbox",
+                    "PC",
+                    "Nintendo Switch",
+                    "Mobile",
+                    "Other"
+                ]
+            )
+
+            build_version = st.text_input("Game Build Version")
+
+            description = st.text_area("Plan Description")
+
+            submitted = st.form_submit_button(
+                "Create Test Plan",
+                type="primary"
+            )
+
+            if submitted:
+
+                if not plan_name.strip() or not game_title.strip():
+                    st.error("Enter the plan name and game title.")
+
+                else:
+                    try:
+                        db.create_test_plan(
+                            plan_name,
+                            game_title,
+                            platform,
+                            build_version,
+                            description
+                        )
+
+                        st.success("Test plan created successfully!")
+                        st.rerun()
+
+                    except Exception as error:
+                        st.error(f"Could not create plan: {error}")
+
+    st.divider()
+
+    # Display plans
+    st.subheader("📋 Existing Test Plans")
+
+    try:
+
+        plans = db.get_test_plans()
+
+        if plans:
+
+            st.dataframe(
+                pd.DataFrame(plans),
+                use_container_width=True,
+                hide_index=True
+            )
+
+            st.divider()
+            st.subheader("Manage Test Plan")
+
+            plan_options = {
+                p["id"]: f'{p["plan_code"]} - {p["name"]}'
+                for p in plans
+            }
+
+            selected_plan_id = st.selectbox(
+                "Select Test Plan",
+                list(plan_options),
+                format_func=lambda x: plan_options[x]
+            )
+
+            selected_plan = next(
+                p for p in plans
+                if p["id"] == selected_plan_id
+            )
+
+            st.write(
+                f'**Game:** {selected_plan["game_title"]}'
+            )
+
+            st.write(
+                f'**Platform:** {selected_plan["platform"]}'
+            )
+
+            st.write(
+                f'**Build:** {selected_plan["build_version"] or "Not specified"}'
+            )
+
+            # Update plan status
+            statuses = ["Draft", "Active", "Completed"]
+
+            new_status = st.selectbox(
+                "Plan Status",
+                statuses,
+                index=statuses.index(selected_plan["status"])
+            )
+
+            if st.button("Update Plan Status"):
+
+                db.update_test_plan_status(
+                    selected_plan_id,
+                    new_status
+                )
+
+                st.success("Plan status updated!")
+                st.rerun()
+
+            st.divider()
+
+            # Add test cases
+            st.subheader("🧪 Add Test Cases to Plan")
+
+            all_cases = db.get_test_cases()
+
+            case_options = {
+                c["id"]: f'{c["test_case_code"]} - {c["title"]}'
+                for c in all_cases
+            }
+
+            if case_options:
+
+                selected_cases = st.multiselect(
+                    "Select Test Cases",
+                    options=list(case_options),
+                    format_func=lambda x: case_options[x]
+                )
+
+                if st.button("Add Selected Test Cases"):
+
+                    db.add_test_plan_cases(
+                        selected_plan_id,
+                        selected_cases
+                    )
+
+                    st.success("Test cases added to plan!")
+                    st.rerun()
+
+            else:
+                st.info("Create test cases before assigning them.")
+
+            st.divider()
+
+            # Display assigned cases
+            st.subheader("Assigned Test Cases")
+
+            assigned = db.get_test_plan_cases(
+                selected_plan_id
+            )
+
+            if assigned:
+
+                st.dataframe(
+                    pd.DataFrame(assigned),
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+                assigned_options = {
+                    c["id"]: (
+                        f'{c["test_case_code"]} - {c["title"]}'
+                    )
+                    for c in assigned
+                }
+
+                remove_case = st.selectbox(
+                    "Remove Test Case from Plan",
+                    list(assigned_options),
+                    format_func=lambda x: assigned_options[x]
+                )
+
+                if st.button("Remove Selected Test Case"):
+
+                    db.remove_test_plan_case(
+                        selected_plan_id,
+                        remove_case
+                    )
+
+                    st.success("Test case removed from plan!")
+                    st.rerun()
+
+            else:
+                st.info("No test cases assigned to this plan.")
+
+        else:
+            st.info("Create your first test plan to get started.")
+
+    except Exception as error:
+        st.error(f"Test Plan Error: {error}")

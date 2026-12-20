@@ -143,3 +143,54 @@ def test_delete_bug_report():
 
     assert "DELETE FROM bug_reports" in query
     assert params == (2,)
+
+from types import SimpleNamespace
+from unittest.mock import patch
+import db
+
+
+def test_create_test_plan():
+
+    fake_id = SimpleNamespace(hex="12345678abcdef")
+
+    with patch("db.execute_query", return_value=5) as execute:
+        with patch("db.uuid4", return_value=fake_id):
+
+            result = db.create_test_plan(
+                "Xbox Testing",
+                "Racing Game",
+                "Xbox",
+                "1.0.0",
+                "Functionality testing"
+            )
+
+    query, params = execute.call_args.args
+
+    assert result == 5
+    assert "INSERT INTO test_plans" in query
+    assert params[0] == "TP-12345678"
+    assert params[1] == "Xbox Testing"
+
+
+def test_update_test_plan_status():
+
+    with patch("db.execute_query") as execute:
+
+        db.update_test_plan_status(5, "Active")
+
+    query, params = execute.call_args.args
+
+    assert "UPDATE test_plans" in query
+    assert params == ("Active", 5)
+
+
+def test_remove_test_plan_case():
+
+    with patch("db.execute_query") as execute:
+
+        db.remove_test_plan_case(5, 2)
+
+    query, params = execute.call_args.args
+
+    assert "DELETE FROM test_plan_cases" in query
+    assert params == (5, 2)
