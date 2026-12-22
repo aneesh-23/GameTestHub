@@ -19,7 +19,8 @@ page = st.sidebar.radio(
         "Test Cases",
         "Test Execution",
         "Bug Reports",
-        "Test Plans"
+        "Test Plans",
+        "Regression Testing"
     ]
 )
 
@@ -675,3 +676,347 @@ elif page == "Test Plans":
 
     except Exception as error:
         st.error(f"Test Plan Error: {error}")
+
+# ========== REGRESSION TESTING ==========
+
+elif page == "Regression Testing":
+
+    st.title("🔄 Regression Testing")
+    st.caption("Track game quality across different builds.")
+
+    try:
+
+        plans = db.get_test_plans()
+        plans_with_cases = [
+            p for p in plans
+            if p["total_test_cases"] > 0
+        ]
+
+        st.subheader("Create Regression Run")
+
+        if plans_with_cases:
+
+            plan_options = {
+                p["id"]: f'{p["plan_code"]} - {p["name"]}'
+                for p in plans_with_cases
+            }
+
+            with st.form("create_regression_form"):
+
+                plan_id = st.selectbox(
+                    "Select Test Plan",
+                    list(plan_options),
+                    format_func=lambda x: plan_options[x]
+                )
+
+                build_version = st.text_input(
+                    "Game Build Version",
+                    placeholder="Example: 1.1.0"
+                )
+
+                notes = st.text_area(
+                    "Release Notes / Changes"
+                )
+
+                tester = st.text_input("Tester Name")
+
+                submitted = st.form_submit_button(
+                    "Start Regression Run",
+                    type="primary"
+                )
+
+                if submitted:
+
+                    if not build_version.strip() or not tester.strip():
+                        st.error(
+                            "Enter build version and tester name."
+                        )
+
+                    else:
+
+                        new_run_id = db.create_regression_run(
+                            plan_id,
+                            build_version,
+                            notes,
+                            tester
+                        )
+
+                        st.success(
+                            f"Regression run created! ID: {new_run_id}"
+                        )
+
+                        st.rerun()
+
+        else:
+            st.info(
+                "Create a Test Plan with at least one assigned "
+                "test case before starting regression testing."
+            )
+
+        st.divider()
+
+        # ---------- REGRESSION HISTORY ----------
+
+        st.subheader("📊 Regression Run History")
+
+        runs = db.get_regression_runs()
+
+        if runs:
+
+            st.dataframe(
+                pd.DataFrame(runs),
+                use_container_width=True,
+                hide_index=True
+            )
+
+            st.divider()
+
+            st.subheader("Regression Execution")
+
+            run_options = {
+                r["id"]: (
+                    f'{r["run_code"]} | '
+                    f'{r["build_version"]} | '
+                    f'{r["status"]}'
+                )
+                for r in runs
+            }
+
+            selected_run_id = st.selectbox(
+                "Select Regression Run",
+                list(run_options),
+                format_func=lambda x: run_options[x]
+            )
+
+            selected_run = next(
+                r for r in runs
+                if r["id"] == selected_run_id
+            )
+
+            cases = db.get_regression_run_cases(
+                selected_run_id
+            )
+
+            planned = selected_run["planned_cases"]
+            executed = selected_run["executed_cases"]
+
+            st.write(
+                f'**Game:** {selected_run["game_title"]}'
+            )
+
+            st.write(
+                f'**Build:** {selected_run["build_version"]}'
+            )
+
+            st.write(
+                f'**Status:** {selected_run["status"]}'
+            )
+
+            if planned:
+                progress = min(executed / planned, 1.0)
+                st.progress(
+                    progress,
+                    text=f"{executed} / {planned} test cases executed"
+                )
+            else:
+                st.warning("No test cases are assigned to this plan.")
+
+            # ---------- TEST CASE EXECUTION ----------
+
+            st.subheader("🧪 Assigned Test Cases")
+
+            if cases:
+
+                display_cases = [
+                    {
+                        "Test Case": c["test_case_code"],
+                        "Title": c["title"],
+                        "Priority": c["priority"],
+                        "Result": c["execution_status"] or "Not Run"
+                    }
+                    for c in cases
+                ]
+
+                st.dataframe(
+                    pd.DataFrame(display_cases),
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+                if selected_run["status"] == "In Progress":
+
+                    case_options = {
+                        c["id"]: (
+                            f'{c["test_case_code"]} - {c["title"]}'
+                        )
+                        for c in cases
+                    }
+
+                    selected_case_id = st.selectbox(
+                        "Choose Test Case to Execute",
+                        list(case_options),
+                        format_func=lambda x: case_options[x]
+                    )
+
+                    current_case = next(
+                        c for c in cases
+                        if c["id"] == selected_case_id
+                    )
+
+                    statuses = ["Pass", "Fail", "Blocked"]
+
+                    existing_status = current_case["execution_status"]
+
+                    status_index = (
+                        statuses.index(existing_status)
+                        if existing_status in statuses else 0
+                    )
+
+                    with st.form("regression_result_form"):
+
+                        result_status = st.selectbox(
+                            "Execution Result",
+                            statuses,
+                            index=status_index
+                        )
+
+                        actual_result = st.text_area(
+                            "Actual Result",
+                            value=current_case["actual_result"] or ""
+                        )
+
+                        executed_by = st.text_input(
+                            "Tester Name",
+                            value=current_case["executed_by"] or ""
+                        )
+
+                        save_result = st.form_submit_button(
+                            "Save Regression Result",
+                            type="primary"
+                        )
+
+                        if save_result:
+
+                            if not executed_by.strip():
+                                st.error("Enter tester name.")
+
+                            else:
+
+                                db.save_regression_result(
+                                    selected_run_id,
+                                    selected_case_id,
+                                    result_status,
+                                    actual_result,
+                                    executed_by
+                                )
+
+                                st.success(
+                                    "Regression result saved!"
+                                )
+
+                                st.rerun()
+
+                    st.divider()
+
+                    if st.button(
+                        "Complete Regression Run",
+                        type="primary"
+                    ):
+
+                        try:
+
+                            db.complete_regression_run(
+                                selected_run_id
+                            )
+
+                            st.success(
+                                "Regression run completed successfully!"
+                            )
+
+                            st.rerun()
+
+                        except ValueError as error:
+                            st.warning(str(error))
+
+                else:
+                    st.success(
+                        "This regression run is completed and "
+                        "its results are preserved."
+                    )
+
+            else:
+                st.warning("No assigned test cases found.")
+
+        else:
+            st.info("No regression runs created yet.")
+
+        # ---------- BUILD COMPARISON ----------
+
+        st.divider()
+
+        st.subheader("📈 Build-wise Regression Comparison")
+
+        if runs:
+
+            history_plan_options = {
+                p["id"]: f'{p["plan_code"]} - {p["name"]}'
+                for p in plans
+            }
+
+            if history_plan_options:
+
+                compare_plan = st.selectbox(
+                    "Choose Test Plan for Comparison",
+                    list(history_plan_options),
+                    format_func=lambda x: history_plan_options[x]
+                )
+
+                history = [
+                    r for r in runs
+                    if r["plan_id"] == compare_plan
+                    and r["status"] == "Completed"
+                ]
+
+                history = sorted(
+                    history,
+                    key=lambda x: x["id"]
+                )
+
+                if history:
+
+                    comparison = pd.DataFrame([
+                        {
+                            "Run": r["run_code"],
+                            "Build": r["build_version"],
+                            "Passed": r["passed"],
+                            "Failed": r["failed"],
+                            "Blocked": r["blocked"],
+                            "Pass Rate": round(
+                                r["passed"] / r["executed_cases"] * 100,
+                                1
+                            ) if r["executed_cases"] else 0
+                        }
+                        for r in history
+                    ])
+
+                    st.dataframe(
+                        comparison,
+                        use_container_width=True,
+                        hide_index=True
+                    )
+
+                    chart_data = comparison.set_index("Run")[
+                        ["Passed", "Failed", "Blocked"]
+                    ]
+
+                    st.write("Regression Results by Build")
+                    st.bar_chart(chart_data)
+
+                else:
+                    st.info(
+                        "Complete at least one regression run "
+                        "to see build comparisons."
+                    )
+
+    except Exception as error:
+        st.error(f"Regression Testing Error: {error}")

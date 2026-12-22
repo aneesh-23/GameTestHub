@@ -380,3 +380,179 @@ def remove_test_plan_case(plan_id, test_case_id):
         DELETE FROM test_plan_cases
         WHERE plan_id = %s AND test_case_id = %s
     """, (plan_id, test_case_id))
+
+# ========== REGRESSION TESTING ==========
+
+def create_regression_run(
+    plan_id, build_version, notes, started_by
+):
+    run_code = "REG-" + uuid4().hex[:8].upper()
+
+    return execute_query("""
+        INSERT INTO regression_runs (
+            run_code,
+            plan_id,
+            build_version,
+            notes,
+            started_by
+        )
+        VALUES (%s, %s, %s, %s, %s)
+    """, (
+        run_code, plan_id, build_version, notes, started_by
+    ))
+
+
+def get_regression_runs():
+    return fetch_all("""
+        SELECT
+            r.id,
+            r.run_code,
+            r.plan_id,
+            p.name AS plan_name,
+            p.game_title,
+            p.platform,
+            r.build_version,
+            r.status,
+            r.started_by,
+            r.started_at,
+            r.completed_at,
+
+            (
+                SELECT COUNT(*)
+                FROM test_plan_cases pc
+                WHERE pc.plan_id = r.plan_id
+            ) AS planned_cases,
+
+            (
+                SELECT COUNT(*)
+                FROM regression_results rr
+                WHERE rr.run_id = r.id
+            ) AS executed_cases,
+
+            (
+                SELECT COUNT(*)
+                FROM regression_results rr
+                WHERE rr.run_id = r.id
+                AND rr.execution_status = 'Pass'
+            ) AS passed,
+
+            (
+                SELECT COUNT(*)
+                FROM regression_results rr
+                WHERE rr.run_id = r.id
+                AND rr.execution_status = 'Fail'
+            ) AS failed,
+
+            (
+                SELECT COUNT(*)
+                FROM regression_results rr
+                WHERE rr.run_id = r.id
+                AND rr.execution_status = 'Blocked'
+            ) AS blocked
+
+        FROM regression_runs r
+        JOIN test_plans p ON p.id = r.plan_id
+        ORDER BY r.id DESC
+    """)
+
+
+def get_regression_run_cases(run_id):
+    return fetch_all("""
+        SELECT
+            tc.id,
+            tc.test_case_code,
+            tc.title,
+            tc.priority,
+            rr.execution_status,
+            rr.actual_result,
+            rr.executed_by,
+            rr.executed_at
+        FROM regression_runs r
+        JOIN test_plan_cases pc
+            ON pc.plan_id = r.plan_id
+        JOIN test_cases tc
+            ON tc.id = pc.test_case_id
+        LEFT JOIN regression_results rr
+            ON rr.run_id = r.id
+            AND rr.test_case_id = tc.id
+        WHERE r.id = %s
+        ORDER BY tc.id
+    """, (run_id,))
+
+
+def save_regression_result(
+    run_id, test_case_id, status,
+    actual_result, executed_by
+):
+    run = fetch_one("""
+        SELECT status
+        FROM regression_runs
+        WHERE id = %s
+    """, (run_id,))
+
+    if not run:
+        raise ValueError("Regression run not found.")
+
+    if run["status"] != "In Progress":
+        raise ValueError("This regression run is already completed.")
+
+    execute_query("""
+        INSERT INTO regression_results (
+            run_id,
+            test_case_id,
+            execution_status,
+            actual_result,
+            executed_by
+        )
+        VALUES (%s, %s, %s, %s, %s)
+
+        ON DUPLICATE KEY UPDATE
+            execution_status = VALUES(execution_status),
+            actual_result = VALUES(actual_result),
+            executed_by = VALUES(executed_by),
+            executed_at = CURRENT_TIMESTAMP
+    """, (
+        run_id, test_case_id, status,
+        actual_result, executed_by
+    ))
+
+
+def complete_regression_run(run_id):
+    progress = fetch_one("""
+        SELECT
+            (
+                SELECT COUNT(*)
+                FROM test_plan_cases pc
+                WHERE pc.plan_id = r.plan_id
+            ) AS planned,
+
+            (
+                SELECT COUNT(*)
+                FROM regression_results rr
+                WHERE rr.run_id = r.id
+            ) AS executed,
+
+            r.status
+
+        FROM regression_runs r
+        WHERE r.id = %s
+    """, (run_id,))
+
+    if not progress:
+        raise ValueError("Regression run not found.")
+
+    if progress["status"] != "In Progress":
+        raise ValueError("Regression run is already completed.")
+
+    if progress["planned"] == 0:
+        raise ValueError("This plan has no assigned test cases.")
+
+    if progress["planned"] != progress["executed"]:
+        raise ValueError("Execute all test cases before completing the run.")
+
+    execute_query("""
+        UPDATE regression_runs
+        SET status = 'Completed',
+            completed_at = CURRENT_TIMESTAMP
+        WHERE id = %s
+    """, (run_id,))
