@@ -20,7 +20,8 @@ page = st.sidebar.radio(
         "Test Execution",
         "Bug Reports",
         "Test Plans",
-        "Regression Testing"
+        "Regression Testing",
+        "QA Analytics"
     ]
 )
 
@@ -1020,3 +1021,237 @@ elif page == "Regression Testing":
 
     except Exception as error:
         st.error(f"Regression Testing Error: {error}")
+
+# ========== QA ANALYTICS ==========
+
+elif page == "QA Analytics":
+
+    st.title("📊 QA Analytics & Reports")
+
+    st.caption(
+        "Game quality, defect intelligence and regression performance."
+    )
+
+    try:
+
+        overview = db.get_qa_overview()
+
+        # ---------- OVERVIEW ----------
+
+        st.subheader("Quality Overview")
+
+        c1, c2, c3 = st.columns(3)
+
+        c1.metric(
+            "Test Cases",
+            overview["total_test_cases"]
+        )
+
+        c2.metric(
+            "Total Bugs",
+            overview["total_bugs"]
+        )
+
+        c3.metric(
+            "Open Bugs",
+            overview["open_bugs"]
+        )
+
+        c4, c5, c6 = st.columns(3)
+
+        c4.metric(
+            "Critical Open Bugs",
+            overview["active_critical_bugs"]
+        )
+
+        c5.metric(
+            "Regression Runs",
+            overview["total_regression_runs"]
+        )
+
+        c6.metric(
+            "Completed Runs",
+            overview["completed_runs"]
+        )
+
+        st.divider()
+
+        # ---------- REGRESSION OVERVIEW ----------
+
+        st.subheader("Regression Performance")
+
+        total_regression = (
+            overview["regression_passed"]
+            + overview["regression_failed"]
+        )
+
+        regression_pass_rate = (
+            round(
+                overview["regression_passed"]
+                / total_regression * 100, 1
+            )
+            if total_regression else 0
+        )
+
+        a, b, c = st.columns(3)
+
+        a.metric(
+            "Passed Regression Tests",
+            overview["regression_passed"]
+        )
+
+        b.metric(
+            "Failed Regression Tests",
+            overview["regression_failed"]
+        )
+
+        c.metric(
+            "Regression Pass Rate",
+            f"{regression_pass_rate}%"
+        )
+
+        st.divider()
+
+        # ---------- DEFECT ANALYTICS ----------
+
+        st.subheader("Defect Intelligence")
+
+        left, right = st.columns(2)
+
+        severity = db.get_bug_severity_analytics()
+
+        with left:
+
+            st.write("Bugs by Severity")
+
+            severity_order = [
+                "Critical", "High", "Medium", "Low"
+            ]
+
+            severity_df = pd.DataFrame(
+                severity,
+                columns=["severity", "total"]
+            )
+
+            if severity:
+                severity_df = (
+                    severity_df
+                    .set_index("severity")
+                    .reindex(severity_order, fill_value=0)
+                )
+
+                st.bar_chart(severity_df)
+
+            else:
+                st.info("No defect records available.")
+
+        status = db.get_bug_status_analytics()
+
+        with right:
+
+            st.write("Bugs by Status")
+
+            status_df = pd.DataFrame(status)
+
+            if not status_df.empty:
+
+                status_df = (
+                    status_df
+                    .set_index("status")
+                    .reindex(
+                        ["Open", "In Progress", "Fixed", "Closed"],
+                        fill_value=0
+                    )
+                )
+
+                st.bar_chart(status_df)
+
+            else:
+                st.info("No bug status data available.")
+
+        st.divider()
+
+        # ---------- DEFECT TRENDS ----------
+
+        st.subheader("📈 Defect Trends – Last 30 Days")
+
+        trends = db.get_bug_trend_analytics()
+
+        trend_df = pd.DataFrame(trends)
+
+        if not trend_df.empty:
+
+            trend_df["report_date"] = pd.to_datetime(
+                trend_df["report_date"]
+            )
+
+            trend_df = trend_df.set_index("report_date")
+
+            st.line_chart(
+                trend_df[["new_bugs"]]
+            )
+
+        else:
+            st.info(
+                "No defects were reported during the last 30 days."
+            )
+
+        st.divider()
+
+        # ---------- REGRESSION REPORTS ----------
+
+        st.subheader("Build-wise Regression Reports")
+
+        regression = db.get_regression_build_analytics()
+
+        regression_df = pd.DataFrame(regression)
+
+        if not regression_df.empty:
+
+            st.dataframe(
+                regression_df,
+                use_container_width=True,
+                hide_index=True
+            )
+
+            st.download_button(
+                "⬇️ Download Regression Report",
+                regression_df.to_csv(index=False).encode("utf-8"),
+                file_name="gametesthub_regression_report.csv",
+                mime="text/csv"
+            )
+
+        else:
+            st.info("No regression runs available.")
+
+        st.divider()
+
+        # ---------- PLAN COVERAGE ----------
+
+        st.subheader("Test Plan Execution Coverage")
+
+        coverage = db.get_test_plan_coverage_analytics()
+
+        coverage_df = pd.DataFrame(coverage)
+
+        if not coverage_df.empty:
+
+            st.dataframe(
+                coverage_df,
+                use_container_width=True,
+                hide_index=True
+            )
+
+            st.download_button(
+                "⬇️ Download Test Coverage Report",
+                coverage_df.to_csv(index=False).encode("utf-8"),
+                file_name="gametesthub_test_coverage.csv",
+                mime="text/csv"
+            )
+
+        else:
+            st.info("No test plans available.")
+
+    except Exception as error:
+
+        st.error(f"QA Analytics Error: {error}")

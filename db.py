@@ -556,3 +556,196 @@ def complete_regression_run(run_id):
             completed_at = CURRENT_TIMESTAMP
         WHERE id = %s
     """, (run_id,))
+
+# ========== QA ANALYTICS ==========
+
+def get_qa_overview():
+    return fetch_one("""
+        SELECT
+            (SELECT COUNT(*) FROM test_cases)
+                AS total_test_cases,
+
+            (SELECT COUNT(*) FROM test_results)
+                AS total_executions,
+
+            (SELECT COUNT(*) FROM bug_reports)
+                AS total_bugs,
+
+            (SELECT COUNT(*) FROM bug_reports
+             WHERE status = 'Open')
+                AS open_bugs,
+
+            (SELECT COUNT(*) FROM bug_reports
+             WHERE severity = 'Critical'
+             AND status != 'Closed')
+                AS active_critical_bugs,
+
+            (SELECT COUNT(*) FROM test_plans)
+                AS total_plans,
+
+            (SELECT COUNT(*) FROM regression_runs)
+                AS total_regression_runs,
+
+            (SELECT COUNT(*) FROM regression_runs
+             WHERE status = 'Completed')
+                AS completed_runs,
+
+            (SELECT COUNT(*) FROM regression_results
+             WHERE execution_status = 'Pass')
+                AS regression_passed,
+
+            (SELECT COUNT(*) FROM regression_results
+             WHERE execution_status = 'Fail')
+                AS regression_failed
+    """)
+
+def get_bug_severity_analytics():
+    return fetch_all("""
+        SELECT
+            severity,
+            COUNT(*) AS total
+        FROM bug_reports
+        GROUP BY severity
+        ORDER BY FIELD(
+            severity, 'Critical', 'High', 'Medium', 'Low'
+        )
+    """)
+
+def get_bug_status_analytics():
+    return fetch_all("""
+        SELECT
+            status,
+            COUNT(*) AS total
+        FROM bug_reports
+        GROUP BY status
+        ORDER BY FIELD(
+            status, 'Open', 'In Progress', 'Fixed', 'Closed'
+        )
+    """)
+
+def get_bug_trend_analytics():
+    return fetch_all("""
+        SELECT
+            DATE(created_at) AS report_date,
+            COUNT(*) AS new_bugs
+        FROM bug_reports
+        WHERE created_at >=
+            DATE_SUB(CURDATE(), INTERVAL 29 DAY)
+        GROUP BY DATE(created_at)
+        ORDER BY report_date
+    """)
+
+def get_regression_build_analytics():
+    return fetch_all("""
+        SELECT
+            r.id,
+            r.run_code,
+            p.name AS plan_name,
+            p.game_title,
+            r.build_version,
+            r.status,
+            r.started_at,
+
+            COUNT(rr.id) AS total_executions,
+
+            COALESCE(SUM(
+                rr.execution_status = 'Pass'
+            ), 0) AS passed,
+
+            COALESCE(SUM(
+                rr.execution_status = 'Fail'
+            ), 0) AS failed,
+
+            COALESCE(SUM(
+                rr.execution_status = 'Blocked'
+            ), 0) AS blocked,
+
+            CASE
+                WHEN COUNT(rr.id) = 0 THEN 0
+                ELSE ROUND(
+                    100 * SUM(
+                        rr.execution_status = 'Pass'
+                    ) / COUNT(rr.id), 1
+                )
+            END AS pass_rate
+
+        FROM regression_runs r
+
+        JOIN test_plans p
+            ON p.id = r.plan_id
+
+        LEFT JOIN regression_results rr
+            ON rr.run_id = r.id
+
+        GROUP BY
+            r.id,
+            r.run_code,
+            p.name,
+            p.game_title,
+            r.build_version,
+            r.status,
+            r.started_at
+
+        ORDER BY r.id DESC
+    """)
+
+def get_test_plan_coverage_analytics():
+    return fetch_all("""
+        SELECT
+            p.id,
+            p.plan_code,
+            p.name,
+            p.game_title,
+            p.platform,
+
+            COUNT(DISTINCT pc.test_case_id)
+                AS planned_cases,
+
+            COUNT(DISTINCT CASE
+                WHEN rr.id IS NOT NULL
+                THEN pc.test_case_id
+            END) AS executed_cases,
+
+            CASE
+                WHEN COUNT(DISTINCT pc.test_case_id) = 0
+                THEN 0
+
+                ELSE ROUND(
+                    100 * COUNT(DISTINCT CASE
+                        WHEN rr.id IS NOT NULL
+                        THEN pc.test_case_id
+                    END)
+                    / COUNT(DISTINCT pc.test_case_id), 1
+                )
+            END AS coverage_percent,
+
+            r.build_version AS latest_build,
+            r.status AS latest_run_status
+
+        FROM test_plans p
+
+        LEFT JOIN test_plan_cases pc
+            ON pc.plan_id = p.id
+
+        LEFT JOIN regression_runs r
+            ON r.id = (
+                SELECT MAX(r2.id)
+                FROM regression_runs r2
+                WHERE r2.plan_id = p.id
+            )
+
+        LEFT JOIN regression_results rr
+            ON rr.run_id = r.id
+            AND rr.test_case_id = pc.test_case_id
+
+        GROUP BY
+            p.id,
+            p.plan_code,
+            p.name,
+            p.game_title,
+            p.platform,
+            r.build_version,
+            r.status
+
+        ORDER BY p.id DESC
+    """)
